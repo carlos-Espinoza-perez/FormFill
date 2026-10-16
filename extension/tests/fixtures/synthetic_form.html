@@ -1,0 +1,114 @@
+<!-- FIXTURE SINTÉTICO: Estructura DOM representativa de Google Forms con roles ARIA -->
+<form id="test-form">
+  <!-- Pregunta 1: Respuesta corta -->
+  <div role="listitem" id="item-short-text">
+    <div role="heading" aria-level="3">Nombre completo *</div>
+    <div id="q1_desc">Ingresa tu nombre y apellido</div>
+    <div>
+      <input type="text" aria-label="Tu respuesta" value="" />
+    </div>
+  </div>
+
+  <!-- Pregunta 2: Párrafo -->
+  <div role="listitem" id="item-paragraph">
+    <div role="heading" aria-level="3">Resumen profesional</div>
+    <div>
+      <textarea aria-label="Tu respuesta"></textarea>
+    </div>
+  </div>
+
+  <!-- Pregunta 3: Opción múltiple -->
+  <div role="listitem" id="item-multiple-choice">
+    <div role="heading" aria-level="3">Nivel de estudios *</div>
+    <div role="radiogroup" aria-label="Nivel de estudios">
+      <div role="radio" aria-checked="false" data-value="Licenciatura">Licenciatura</div>
+      <div role="radio" aria-checked="false" data-value="Maestría">Maestría</div>
+      <div role="radio" aria-checked="false" data-value="Doctorado">Doctorado</div>
+      <div role="radio" aria-checked="false" data-value="__other_option__">Otro</div>
+    </div>
+  </div>
+
+  <!-- Pregunta 4: Escala lineal -->
+  <div role="listitem" id="item-linear-scale">
+    <div role="heading" aria-level="3">Satisfacción general</div>
+    <div role="radiogroup" aria-label="Satisfacción general">
+      <div role="radio" aria-checked="false" data-value="1">1</div>
+      <div role="radio" aria-checked="false" data-value="2">2</div>
+      <div role="radio" aria-checked="false" data-value="3">3</div>
+      <div role="radio" aria-checked="false" data-value="4">4</div>
+      <div role="radio" aria-checked="false" data-value="5">5</div>
+    </div>
+  </div>
+
+  <!-- Pregunta 5: Casillas -->
+  <div role="listitem" id="item-checkboxes">
+    <div role="heading" aria-level="3">Lenguajes de programación conocidos</div>
+    <div>
+      <div role="checkbox" aria-checked="false" data-value="Python">Python</div>
+      <div role="checkbox" aria-checked="false" data-value="TypeScript">TypeScript</div>
+      <div role="checkbox" aria-checked="false" data-value="Rust">Rust</div>
+    </div>
+  </div>
+
+  <!-- Pregunta 6: Desplegable -->
+  <div role="listitem" id="item-dropdown">
+    <div role="heading" aria-level="3">País de residencia</div>
+    <div role="listbox" aria-label="País de residencia">
+      <div role="option" data-value="México">México</div>
+      <div role="option" data-value="España">España</div>
+      <div role="option" data-value="Argentina">Argentina</div>
+    </div>
+  </div>
+
+  <!-- Pregunta 7: Fecha -->
+  <div role="listitem" id="item-date">
+    <div role="heading" aria-level="3">Fecha de inicio</div>
+    <div>
+      <input type="date" aria-label="Fecha" />
+    </div>
+  </div>
+
+  <!-- Pregunta 8: Hora -->
+  <div role="listitem" id="item-time">
+    <div role="heading" aria-level="3">Hora preferida</div>
+    <div>
+      <input type="time" aria-label="Hora" />
+    </div>
+  </div>
+
+  <!-- Pregunta 9: Cuadrícula de opción múltiple -->
+  <div role="listitem" id="item-grid-single">
+    <div role="heading" aria-level="3">Evaluación de habilidades</div>
+    <div role="columnheader">Básico</div>
+    <div role="columnheader">Intermedio</div>
+    <div role="columnheader">Avanzado</div>
+    <div role="radiogroup" aria-label="Frontend">
+      <div role="rowheader">Frontend</div>
+      <div role="radio" aria-checked="false" data-value="Básico">Básico</div>
+      <div role="radio" aria-checked="false" data-value="Intermedio">Intermedio</div>
+      <div role="radio" aria-checked="false" data-value="Avanzado">Avanzado</div>
+    </div>
+    <div role="radiogroup" aria-label="Backend">
+      <div role="rowheader">Backend</div>
+      <div role="radio" aria-checked="false" data-value="Básico">Básico</div>
+      <div role="radio" aria-checked="false" data-value="Intermedio">Intermedio</div>
+      <div role="radio" aria-checked="false" data-value="Avanzado">Avanzado</div>
+    </div>
+  </div>
+
+  <!-- Pregunta 10: Subida de archivo (No soportada) -->
+  <div role="listitem" id="item-file-upload">
+    <div role="heading" aria-level="3">Adjunta tu CV</div>
+    <div>
+      <input type="file" />
+    </div>
+  </div>
+
+  <!-- Botones de navegación y envío prohibidos (para verificar que NO se tocan) -->
+  <div id="navigation-controls">
+    <button type="submit" id="btn-submit">Enviar</button>
+    <div role="button" id="btn-next" jsname="OCpkoe">Siguiente</div>
+    <div role="button" id="btn-back" jsname="M2NYOe">Atrás</div>
+    <div role="button" id="btn-clear" jsname="X5DuWc">Borrar formulario</div>
+  </div>
+</form>

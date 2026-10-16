@@ -1,0 +1,66 @@
+{
+  "answers": [
+    {
+      "question_id": "q_profesor",
+      "value": "Dr. Roberto Gómez",
+      "confidence": 0.95,
+      "sources": [
+        {
+          "document": "curso_ia.pptx",
+          "label": "Diapositiva 1"
+        }
+      ],
+      "note": null
+    },
+    {
+      "question_id": "q_lenguaje",
+      "value": "Python 3.12+",
+      "confidence": 0.98,
+      "sources": [
+        {
+          "document": "curso_ia.pptx",
+          "label": "Diapositiva 2"
+        }
+      ],
+      "note": null
+    },
+    {
+      "question_id": "q_entrega",
+      "value": "2026-11-20",
+      "confidence": 0.95,
+      "sources": [
+        {
+          "document": "curso_ia.pptx",
+          "label": "Diapositiva 2"
+        }
+      ],
+      "note": null
+    },
+    {
+      "question_id": "q_aprobatoria",
+      "value": "70 puntos sobre 100",
+      "confidence": 0.95,
+      "sources": [
+        {
+          "document": "guia_estudio.pdf",
+          "label": "Página 1"
+        }
+      ],
+      "note": null
+    },
+    {
+      "question_id": "q_nombre_estudiante",
+      "value": "Carlos Pérez",
+      "confidence": 1.0,
+      "sources": [],
+      "note": null
+    },
+    {
+      "question_id": "q_sin_respaldo",
+      "value": null,
+      "confidence": 0.0,
+      "sources": [],
+      "note": "No se encontró mención sobre la marca del proyector en los documentos ni en el perfil."
+    }
+  ]
+}

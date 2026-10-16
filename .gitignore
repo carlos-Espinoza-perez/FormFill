@@ -1,0 +1,71 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+backend/.venv/
+.venv/
+env/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Builds
+web/dist/
+extension/.output/
+extension/.wxt/
+
+# Environment files
+.env
+.env.*
+*.env.local
+*.env.*.local
+backend/.env
+web/.env
+
+# Azure deployment & secrets
+azure_appsettings.json
+azure_logs*
+azure_logs_unpacked/
+azure_logs2_unpacked/
+azure_logs_err_unpacked/
+LogFiles/
+deployments/
+backend_deploy.zip
+*.zip
+*.log
+
+# Supabase CLI temp
+supabase/.temp/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+

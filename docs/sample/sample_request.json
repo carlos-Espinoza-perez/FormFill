@@ -1,0 +1,54 @@
+{
+  "folder_id": "REEMPLAZAR_CON_UUID_DE_CARPETA",
+  "form_title": "Formulario de Evaluación - Curso de Inteligencia Artificial",
+  "questions": [
+    {
+      "id": "q_profesor",
+      "type": "short_text",
+      "title": "¿Quién es el profesor titular del curso?",
+      "required": true
+    },
+    {
+      "id": "q_lenguaje",
+      "type": "multiple_choice",
+      "title": "Lenguaje de programación oficial del curso",
+      "required": true,
+      "options": [
+        "Java 21",
+        "Python 3.12+",
+        "C++ 20",
+        "Rust"
+      ]
+    },
+    {
+      "id": "q_entrega",
+      "type": "date",
+      "title": "Fecha límite de entrega del proyecto final",
+      "required": true
+    },
+    {
+      "id": "q_aprobatoria",
+      "type": "multiple_choice",
+      "title": "Calificación mínima aprobatoria requerida",
+      "required": true,
+      "options": [
+        "60 puntos",
+        "70 puntos sobre 100",
+        "80 puntos"
+      ]
+    },
+    {
+      "id": "q_nombre_estudiante",
+      "type": "short_text",
+      "title": "Nombre completo del estudiante",
+      "description": "Dato personal del alumno",
+      "required": true
+    },
+    {
+      "id": "q_sin_respaldo",
+      "type": "short_text",
+      "title": "¿Cuál es la marca del proyector del aula 4?",
+      "required": false
+    }
+  ]
+}
