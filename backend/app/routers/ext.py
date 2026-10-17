@@ -43,6 +43,7 @@ async def ext_login(payload: ExtensionLoginRequest):
         )
 
     plain_token, t_hash = generate_api_token()
+    supabase = get_supabase()
     supabase.table("api_tokens").insert({
         "user_id": user_id,
         "name": "Extensión Móvil",
