@@ -76,15 +76,29 @@ export async function apiPostAnswer(
   payload: AnswerPayload
 ): Promise<AnswerResponse> {
   const url = `${backendUrl.replace(/\/+$/, '')}/ext/answer`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 55000);
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } catch (netErr: unknown) {
+    if (netErr instanceof Error && netErr.name === 'AbortError') {
+      throw new Error('Tiempo de espera agotado (55s). Intenta pulsar Alt+A nuevamente.');
+    }
+    throw netErr;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (!res.ok) {
     let msg = `Error ${res.status}: ${res.statusText}`;
