@@ -24,7 +24,31 @@ def find_best_matching_option(target: str, options: list[str], cutoff: float = 0
     if matches:
         return normalized_options[matches[0]]
 
-    return None
+def sanitize_human_text(s: str) -> str:
+    """Elimina patrones delatores de IA (guiones largos, comillas tipográficas, punto y coma formal)."""
+    if not isinstance(s, str):
+        return s
+
+    # 1. Reemplazar guiones largos/medios aclaratorios —aclaración— por paréntesis (aclaración) o comas
+    s = re.sub(r'\s*—\s*([^—]+?)\s*—\s*', r' (\1) ', s)
+    s = re.sub(r'\s*–\s*([^–]+?)\s*–\s*', r' (\1) ', s)
+
+    # 2. Guiones largos/medios sueltos por coma o guion estándar
+    s = s.replace('—', ', ').replace('–', ', ')
+
+    # 3. Comillas tipográficas curvas por comillas estándar
+    s = s.replace('“', '"').replace('”', '"').replace('‘', "'").replace('’', "'")
+
+    # 4. Limpiar punto y coma formal innecesario en párrafos casuales
+    s = s.replace(';', ',')
+
+    # 5. Limpiar comas duplicadas o signos dobles producidos por reemplazo
+    s = re.sub(r'\s*,\s*,+', ', ', s)
+    s = re.sub(r'\s*,\s*\.', '.', s)
+    s = re.sub(r'\(\s+', '(', s)
+    s = re.sub(r'\s+\)', ')', s)
+    s = re.sub(r'\s+', ' ', s).strip()
+    return s
 
 def validate_answer(question: Question, raw_answer: dict[str, Any], sources: list[SourceRef]) -> Answer:
     q_id = question.id
@@ -160,5 +184,5 @@ def validate_answer(question: Question, raw_answer: dict[str, Any], sources: lis
             return Answer(question_id=q_id, value=None, confidence=0.0, sources=[], note="Cuadrícula sin correspondencias válidas.")
 
     # short_text y paragraph
-    text_val = str(raw_val).strip()[:2000]
+    text_val = sanitize_human_text(str(raw_val).strip()[:2000])
     return Answer(question_id=q_id, value=text_val, confidence=confidence, sources=sources, note=raw_note)
