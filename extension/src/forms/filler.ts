@@ -160,7 +160,30 @@ export async function fillQuestion(
           }
         }
 
-        // 3. Coincidencia parcial / substring
+        // 3. Coincidencia específica para escala lineal por número inicial
+        if (!matchedRadio && question.type === 'linear_scale') {
+          for (const radio of radios) {
+            const val = (radio.getAttribute('data-value') || radio.getAttribute('aria-label') || radio.textContent || '').trim();
+            const m = val.match(/^(\d+)/);
+            if (m && m[1] === targetRaw) {
+              matchedRadio = radio;
+              break;
+            }
+          }
+
+          // 4. Fallback por índice numérico en la escala
+          if (!matchedRadio && question.scale) {
+            const num = parseInt(targetRaw, 10);
+            if (!isNaN(num)) {
+              const idx = num - question.scale.min;
+              if (idx >= 0 && idx < radios.length) {
+                matchedRadio = radios[idx];
+              }
+            }
+          }
+        }
+
+        // 5. Coincidencia parcial / substring
         if (!matchedRadio) {
           for (const radio of radios) {
             const val = normalizeText(radio.getAttribute('data-value') || radio.getAttribute('aria-label') || radio.textContent || '');

@@ -245,15 +245,20 @@ export function parseForm(root: Document | Element = document): Question[] {
           .map((r) => r.getAttribute('data-value') || r.getAttribute('aria-label') || getCleanText(r))
           .filter(Boolean);
 
-        // Comprobar si es Escala Lineal (opciones numéricas consecutivas, ej: 1, 2, 3, 4, 5)
-        const isNumeric = rawOptions.length > 1 && rawOptions.every((opt) => /^\d+$/.test(opt.trim()));
-        if (isNumeric) {
-          const numbers = rawOptions.map((n) => parseInt(n.trim(), 10));
-          const min = Math.min(...numbers);
-          const max = Math.max(...numbers);
+        // Comprobar si es Escala Lineal (opciones numéricas consecutivas, ej: 1, 2, 3, 4, 5, incluso con etiquetas "1, Bajo", etc.)
+        const extractedNumbers = rawOptions.map((opt) => {
+          const m = opt.trim().match(/^(\d+)/);
+          return m ? parseInt(m[1], 10) : NaN;
+        });
+        const isScale =
+          extractedNumbers.length > 1 &&
+          extractedNumbers.every((n) => !isNaN(n)) &&
+          extractedNumbers.every((n, i) => i === 0 || n > extractedNumbers[i - 1]);
 
-          // Buscar etiquetas de extremos
-          const labels = Array.from(item.querySelectorAll('span, div')).map((e) => getCleanText(e));
+        if (isScale) {
+          const min = Math.min(...extractedNumbers);
+          const max = Math.max(...extractedNumbers);
+
           const scale: ScaleConfig = { min, max };
           questions.push({
             id: questionId,
