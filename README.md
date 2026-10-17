@@ -4,6 +4,15 @@
 
 ---
 
+## 📥 Descargas Directas de la Extensión (Release v1.0.0)
+
+| Navegador | Descarga | Instrucciones Rápidas |
+| :--- | :--- | :--- |
+| **Google Chrome (PC)** | [⬇️ **formfill-chrome.zip**](https://github.com/carlos-Espinoza-perez/FormFill/releases/download/v1.0.0/formfill-chrome.zip) | 1. Descomprime el archivo `.zip`<br>2. Ve a `chrome://extensions`<br>3. Activa **Modo de desarrollador** (arriba a la derecha)<br>4. Clic en **Cargar descomprimida** y selecciona la carpeta descomprimida. |
+| **Mozilla Firefox (Android / PC)** | [⬇️ **formfill-firefox.zip**](https://github.com/carlos-Espinoza-perez/FormFill/releases/download/v1.0.0/formfill-firefox.zip) | En PC: Ve a `about:debugging#/runtime/this-firefox` $\rightarrow$ **Cargar complemento temporal...** $\rightarrow$ Selecciona el `.zip`.<br>En Android: Abre `about:debugging` e instala el `.zip`. |
+
+---
+
 ## 1. ¿Qué es FormFill AI?
 
 **FormFill AI** es una solución privada y monousuario diseñada para ayudarte a completar cuestionarios académicos y formularios de registro en Google Forms utilizando como base de conocimiento tus propios documentos (presentaciones PPTX, PDFs, documentos DOCX, apuntes en texto o Markdown) y un perfil de datos personales precargado.
