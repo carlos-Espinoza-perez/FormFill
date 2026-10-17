@@ -204,4 +204,18 @@ export default defineBackground(() => {
 
     return true; // Respuesta asíncrona
   });
+
+  // Escuchar atajos de teclado globales de la extensión
+  if (browser.commands && browser.commands.onCommand) {
+    browser.commands.onCommand.addListener(async (command) => {
+      try {
+        const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+        if (tabs[0]?.id) {
+          browser.tabs.sendMessage(tabs[0].id, { type: 'COMMAND', command });
+        }
+      } catch (e) {
+        console.warn('[FormFill AI] Error enviando comando a pestaña:', e);
+      }
+    });
+  }
 });

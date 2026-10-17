@@ -39,6 +39,7 @@ export class FormFillPanel {
   private async init() {
     this.render();
     this.setupSectionObserver();
+    this.setupKeyboardShortcuts();
     await this.loadInitialSettings();
   }
 
@@ -63,6 +64,61 @@ export class FormFillPanel {
     });
 
     this.observer.observe(document.body, { childList: true, subtree: true });
+  }
+
+  private setupKeyboardShortcuts() {
+    // 1. Escuchar atajos directamente en la ventana (Alt+A o Alt+F para rellenar, Alt+Shift+A para carpetas)
+    window.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (e.altKey && !e.ctrlKey && !e.metaKey) {
+          const isKeyA = e.code === 'KeyA' || e.key === 'a' || e.key === 'A';
+          const isKeyF = e.code === 'KeyF' || e.key === 'f' || e.key === 'F';
+
+          if (isKeyA || isKeyF) {
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (e.shiftKey) {
+              // Alt + Shift + A: abrir selector de carpetas
+              this.toggleOpen();
+            } else {
+              // Alt + A o Alt + F: autocompletar en segundo plano
+              if (!this.isAuthenticated) {
+                this.isOpen = true;
+                this.render();
+              } else {
+                this.handleStealthAnalyzeAndFill();
+              }
+            }
+          }
+        }
+      },
+      true
+    );
+
+    // 2. Escuchar comandos globales del navegador (browser.commands)
+    try {
+      const runtime = (typeof chrome !== 'undefined' ? chrome.runtime : (typeof browser !== 'undefined' ? browser.runtime : null));
+      if (runtime && runtime.onMessage) {
+        runtime.onMessage.addListener((msg: any) => {
+          if (msg && msg.type === 'COMMAND') {
+            if (msg.command === 'stealth_fill') {
+              if (!this.isAuthenticated) {
+                this.isOpen = true;
+                this.render();
+              } else {
+                this.handleStealthAnalyzeAndFill();
+              }
+            } else if (msg.command === 'toggle_folder_menu') {
+              this.toggleOpen();
+            }
+          }
+        });
+      }
+    } catch (err) {
+      console.warn('[FormFill AI] Error registrando comando de teclado:', err);
+    }
   }
 
   private async loadInitialSettings() {
@@ -311,6 +367,36 @@ export class FormFillPanel {
       @keyframes ff-spin {
         to { transform: rotate(360deg); }
       }
+      @media (min-width: 640px) {
+        .fab {
+          bottom: 10px;
+          right: 10px;
+          width: 18px;
+          height: 18px;
+          border-radius: 9px;
+          background: rgba(30, 41, 59, 0.28);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          box-shadow: none;
+          opacity: 0.22;
+        }
+        .fab:hover, .fab.active {
+          opacity: 0.9;
+          transform: scale(1.15);
+        }
+        .fab-icon {
+          font-size: 8px;
+          opacity: 0.7;
+        }
+        .ff-spinner {
+          width: 10px;
+          height: 10px;
+          border-width: 1.5px;
+        }
+        .popover {
+          bottom: 34px;
+          right: 10px;
+        }
+      }
       .popover-overlay {
         position: fixed;
         top: 0;
@@ -546,7 +632,7 @@ export class FormFillPanel {
 
     this.shadow.innerHTML = `
       <style>${styles}</style>
-      <button class="${fabClass}" id="ff-fab" title="Clic: Analizar directamente | Mantén presionado: Seleccionar grupo de archivos">
+      <button class="${fabClass}" id="ff-fab" title="Alt+A: Autocompletar | Alt+Shift+A: Grupo de archivos | Mantén presionado: Menú">
         ${fabContent}
       </button>
       ${
