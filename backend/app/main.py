@@ -2,7 +2,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.config import load_settings
-from app.routers import folders, tokens, profile, ext, documents
+from app.routers import folders, tokens, profile, ext, documents, tutor
 
 settings = load_settings()
 
@@ -51,3 +51,4 @@ app.include_router(documents.router)
 app.include_router(tokens.router)
 app.include_router(profile.router)
 app.include_router(ext.router)
+app.include_router(tutor.router)

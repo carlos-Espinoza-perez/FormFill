@@ -8,6 +8,11 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str = Field(default="")
     OWNER_USER_ID: str = Field(default="")
     OPENAI_API_KEY: str = Field(default="")
+    GROQ_API_KEY: str = Field(default="")
+    GEMINI_API_KEY: str = Field(default="")
+    GEMINI_TTS_MODEL: str = "gemini-2.5-flash-preview-tts"
+    GROQ_STT_MODEL: str = "whisper-large-v3-turbo"
+    EDGE_TTS_VOICE: str = "es-MX-DaliaNeural"
 
     # Sin valores por defecto en código según sección 5:
     OPENAI_CHAT_MODEL: str

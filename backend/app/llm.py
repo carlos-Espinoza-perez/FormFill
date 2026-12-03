@@ -1,13 +1,14 @@
 import json
 import logging
 import time
-from typing import Any
+from typing import Any, AsyncIterator
 import openai
 from app.config import load_settings
 
 logger = logging.getLogger(__name__)
 
 _openai_client: openai.OpenAI | None = None
+_async_openai_client: openai.AsyncOpenAI | None = None
 
 def get_openai_client() -> openai.OpenAI:
     global _openai_client
@@ -17,6 +18,15 @@ def get_openai_client() -> openai.OpenAI:
             raise ValueError("OPENAI_API_KEY no está configurada en las variables de entorno.")
         _openai_client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
     return _openai_client
+
+def get_async_openai_client() -> openai.AsyncOpenAI:
+    global _async_openai_client
+    if _async_openai_client is None:
+        settings = load_settings()
+        if not settings.OPENAI_API_KEY:
+            raise ValueError("OPENAI_API_KEY no está configurada en las variables de entorno.")
+        _async_openai_client = openai.AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+    return _async_openai_client
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
     """
@@ -181,3 +191,77 @@ def generate_chat_reply(system_prompt: str, user_prompt: str, history: list[dict
         messages=messages,
     )
     return (chat_resp.choices[0].message.content or "").strip()
+
+
+async def stream_chat_reply(
+    system_prompt: str,
+    user_prompt: str,
+    history: list[dict[str, str]] | None = None,
+    usage_out: dict[str, int] | None = None,
+) -> AsyncIterator[str]:
+    """
+    Genera una respuesta conversacional en streaming (tokens progresivos)
+    usando AsyncOpenAI para alimentar el motor TTS sin esperar toda la respuesta.
+    """
+    settings = load_settings()
+    client = get_async_openai_client()
+
+    messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    if history:
+        for msg in history[-10:]:
+            if msg.get("role") in ("user", "assistant") and msg.get("content"):
+                messages.append({"role": msg["role"], "content": msg["content"]})
+    messages.append({"role": "user", "content": user_prompt})
+
+    yielded_any = False
+    try:
+        input_items = [
+            {"role": m["role"], "content": m["content"]}
+            for m in messages
+            if m["role"] != "system"
+        ]
+        stream = await client.responses.create(
+            model=settings.OPENAI_CHAT_MODEL,
+            instructions=system_prompt,
+            input=input_items,
+            reasoning={"effort": settings.OPENAI_REASONING_EFFORT},
+            max_output_tokens=2000,
+            stream=True,
+        )
+        async for event in stream:
+            ev_type = getattr(event, "type", None)
+            if ev_type == "response.output_text.delta":
+                delta = getattr(event, "delta", "")
+                if delta:
+                    yielded_any = True
+                    yield delta
+            elif ev_type == "response.completed" and usage_out is not None:
+                resp_obj = getattr(event, "response", None)
+                usage = getattr(resp_obj, "usage", None)
+                if usage:
+                    usage_out["inputTokens"] = int(getattr(usage, "input_tokens", 0) or 0)
+                    usage_out["outputTokens"] = int(getattr(usage, "output_tokens", 0) or 0)
+                    usage_out["totalTokens"] = int(getattr(usage, "total_tokens", 0) or 0)
+        if yielded_any:
+            return
+    except Exception as e:
+        if yielded_any:
+            raise
+        logger.debug("Fallback a chat.completions streaming: %s", e)
+
+    chat_stream = await client.chat.completions.create(
+        model=settings.OPENAI_CHAT_MODEL,
+        messages=messages,
+        stream=True,
+        stream_options={"include_usage": True},
+    )
+    async for chunk in chat_stream:
+        if usage_out is not None and getattr(chunk, "usage", None):
+            u = chunk.usage
+            usage_out["inputTokens"] = int(getattr(u, "prompt_tokens", 0) or 0)
+            usage_out["outputTokens"] = int(getattr(u, "completion_tokens", 0) or 0)
+            usage_out["totalTokens"] = int(getattr(u, "total_tokens", 0) or 0)
+        if chunk.choices and chunk.choices[0].delta:
+            content = chunk.choices[0].delta.content
+            if content:
+                yield content

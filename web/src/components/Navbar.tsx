@@ -1,7 +1,7 @@
 import React from 'react';
 import { supabase } from '../supabase';
 
-export type NavTab = 'folders' | 'chat' | 'profile' | 'tokens';
+export type NavTab = 'folders' | 'chat' | 'tutor' | 'profile' | 'tokens';
 
 interface NavbarProps {
   currentTab: NavTab;
@@ -54,6 +54,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               💬 Chat Asistente
             </button>
             <button
+              onClick={() => onTabChange('tutor')}
+              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition ${
+                currentTab === 'tutor'
+                  ? 'bg-blue-50 text-blue-700 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              🎙️ Profesor IA
+            </button>
+            <button
               onClick={() => onTabChange('profile')}
               className={`px-3.5 py-2 rounded-lg text-sm font-medium transition ${
                 currentTab === 'profile'
@@ -104,6 +114,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           className={`text-xs font-medium px-2 py-1 rounded ${currentTab === 'chat' ? 'text-blue-600 font-bold' : 'text-slate-600'}`}
         >
           Chat
+        </button>
+        <button
+          onClick={() => onTabChange('tutor')}
+          className={`text-xs font-medium px-2 py-1 rounded ${currentTab === 'tutor' ? 'text-blue-600 font-bold' : 'text-slate-600'}`}
+        >
+          Profesor
         </button>
         <button
           onClick={() => onTabChange('profile')}

@@ -7,6 +7,7 @@ import { FolderDetailView } from './components/FolderDetailView';
 import { ProfileView } from './components/ProfileView';
 import { TokensView } from './components/TokensView';
 import { ChatView } from './components/ChatView';
+import { VoiceTutorView } from './components/VoiceTutorView';
 import type { Folder } from './types';
 
 export const App: React.FC = () => {
@@ -73,6 +74,10 @@ export const App: React.FC = () => {
 
         {currentTab === 'chat' && (
           <ChatView initialFolderId={selectedFolder?.id} />
+        )}
+
+        {currentTab === 'tutor' && (
+          <VoiceTutorView initialFolderId={selectedFolder?.id} />
         )}
 
         {currentTab === 'profile' && <ProfileView />}

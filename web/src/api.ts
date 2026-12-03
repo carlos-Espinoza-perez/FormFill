@@ -81,6 +81,35 @@ export async function getFolderDocuments(folderId: string): Promise<DocumentItem
   return request<DocumentItem[]>(`/folders/${folderId}/documents`);
 }
 
+export interface TutorSlide {
+  slideNumber: number;
+  label: string;
+  content: string;
+}
+
+export interface TutorDocumentSlidesResponse {
+  documentId: string;
+  filename: string;
+  mimeType: string;
+  isPdf: boolean;
+  totalSlides: number;
+  slides: TutorSlide[];
+}
+
+export async function getTutorDocumentSlides(documentId: string): Promise<TutorDocumentSlidesResponse> {
+  return request<TutorDocumentSlidesResponse>(`/tutor/documents/${documentId}/slides`);
+}
+
+export async function getTutorDocumentFileBlobUrl(documentId: string): Promise<string> {
+  const headers = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/tutor/documents/${documentId}/file`, { headers });
+  if (!res.ok) {
+    throw new Error(`No se pudo descargar el documento (${res.status})`);
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
 export async function uploadDocuments(folderId: string, files: File[]): Promise<DocumentItem[]> {
   const headers = await getAuthHeader();
   const formData = new FormData();

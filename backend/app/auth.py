@@ -39,20 +39,12 @@ def check_rate_limit(token_hash: str, limit_per_min: int) -> None:
     valid_timestamps.append(now)
     _rate_limit_records[token_hash] = valid_timestamps
 
-async def get_current_user_jwt(authorization: Annotated[str | None, Header()] = None) -> str:
+def verify_jwt_token(raw_token: str) -> str:
     """
-    Autenticación para la Web de gestión mediante JWT de Supabase.
-    Exige que sub coincida exactamente con OWNER_USER_ID.
+    Verifica un JWT de Supabase y exige que sub coincida con OWNER_USER_ID.
+    Reutilizable en endpoints HTTP y WebSocket.
     """
     settings = load_settings()
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"error": {"code": "UNAUTHORIZED", "message": "Encabezado de autorización ausente o inválido."}},
-        )
-
-    raw_token = authorization.split("Bearer ", 1)[1].strip()
-
     user_id = None
     if settings.SUPABASE_JWT_SECRET:
         try:
@@ -89,6 +81,20 @@ async def get_current_user_jwt(authorization: Annotated[str | None, Header()] = 
         )
 
     return user_id
+
+async def get_current_user_jwt(authorization: Annotated[str | None, Header()] = None) -> str:
+    """
+    Autenticación para la Web de gestión mediante JWT de Supabase.
+    Exige que sub coincida exactamente con OWNER_USER_ID.
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"error": {"code": "UNAUTHORIZED", "message": "Encabezado de autorización ausente o inválido."}},
+        )
+
+    raw_token = authorization.split("Bearer ", 1)[1].strip()
+    return verify_jwt_token(raw_token)
 
 async def get_current_user_api_token(authorization: Annotated[str | None, Header()] = None) -> str:
     """
