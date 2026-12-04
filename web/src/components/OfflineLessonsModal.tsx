@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Cloud,
   CloudDownload,
+  CloudUpload,
   Download,
   Headphones,
   Pause,
@@ -17,6 +18,7 @@ import {
   getCloudLesson,
   getTutorDocumentFileBlobUrl,
   listCloudLessons,
+  saveCloudLesson,
   type CloudLessonSummary,
 } from '../api';
 import {
@@ -45,6 +47,7 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
   const [lessons, setLessons] = useState<OfflineLesson[]>([]);
   const [cloudLessons, setCloudLessons] = useState<CloudLessonSummary[]>([]);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [cloudError, setCloudError] = useState<string | null>(null);
 
   const [activeLesson, setActiveLesson] = useState<OfflineLesson | null>(null);
@@ -173,6 +176,47 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
     await refreshList();
   };
 
+  const handleUploadLocalToCloud = async (lesson: OfflineLesson) => {
+    setUploadingId(lesson.id);
+    setCloudError(null);
+    try {
+      const slidesPayload = await Promise.all(
+        lesson.slides.map(async (s) => {
+          const buf = await s.audioBlob.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let binary = '';
+          const chunk = 0x8000;
+          for (let i = 0; i < bytes.length; i += chunk) {
+            binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+          }
+          return {
+            slideNumber: s.slideNumber,
+            label: s.label,
+            slideContent: s.slideContent,
+            script: s.script,
+            audioBase64: btoa(binary),
+          };
+        }),
+      );
+      await saveCloudLesson({
+        id: lesson.id,
+        documentId: lesson.documentId,
+        filename: lesson.filename,
+        isPdf: lesson.isPdf,
+        voice: lesson.voice,
+        createdAt: lesson.createdAt,
+        fromSlide: lesson.fromSlide,
+        toSlide: lesson.toSlide,
+        slides: slidesPayload,
+      });
+      await refreshList();
+    } catch (err: any) {
+      setCloudError(err?.message || 'Error subiendo la clase a la nube');
+    } finally {
+      setUploadingId(null);
+    }
+  };
+
   const handleDownloadCloudToDevice = async (summary: CloudLessonSummary) => {
     setDownloadingId(summary.id);
     setCloudError(null);
@@ -224,6 +268,7 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
   if (!open) return null;
 
   const localIds = new Set(lessons.map((l) => l.id));
+  const cloudIds = new Set(cloudLessons.map((c) => c.id));
   const cloudOnly = cloudLessons.filter((c) => !localIds.has(c.id));
   const currentSlideObj = activeLesson?.slides[activeSlideIdx];
   const mappedSlides = activeLesson
@@ -286,6 +331,20 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
                         </p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
+                        {!cloudIds.has(l.id) && (
+                          <button
+                            type="button"
+                            disabled={uploadingId === l.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleUploadLocalToCloud(l);
+                            }}
+                            className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-100 disabled:opacity-50"
+                            title="Subir a la nube para escuchar en otro dispositivo"
+                          >
+                            <CloudUpload className="w-4 h-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => {
