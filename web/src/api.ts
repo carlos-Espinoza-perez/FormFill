@@ -110,6 +110,27 @@ export async function getTutorDocumentFileBlobUrl(documentId: string): Promise<s
   return URL.createObjectURL(blob);
 }
 
+export interface SlideAudioResponse {
+  slideNumber: number;
+  label: string;
+  slideContent: string;
+  script: string;
+  audioBase64: string;
+  mimeType: string;
+  ttsLatencyMs: number;
+}
+
+export async function generateSlideAudio(
+  documentId: string,
+  payload: { slideNumber: number; voice?: string; rate?: string; previousSummary?: string },
+): Promise<SlideAudioResponse> {
+  return request<SlideAudioResponse>(`/tutor/documents/${documentId}/slide-audio`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function uploadDocuments(folderId: string, files: File[]): Promise<DocumentItem[]> {
   const headers = await getAuthHeader();
   const formData = new FormData();

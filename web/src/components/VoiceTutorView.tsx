@@ -1,14 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Volume2, RotateCcw, Send, Square, Sparkles, Play } from 'lucide-react';
+import { Mic, MicOff, Volume2, RotateCcw, Send, Square, Sparkles, Play, Headphones, Download } from 'lucide-react';
 import { MicVAD, utils } from '@ricky0123/vad-web';
 import { supabase } from '../supabase';
 import {
+  generateSlideAudio,
   getFolders,
   getFolderDocuments,
   getTutorDocumentFileBlobUrl,
   getTutorDocumentSlides,
   type TutorSlide,
 } from '../api';
+import {
+  base64ToMp3Blob,
+  listOfflineLessons,
+  saveOfflineLesson,
+  type OfflineLessonSlide,
+} from '../offlineLessons';
+import { OfflineLessonsModal } from './OfflineLessonsModal';
 import { SlideViewer } from './SlideViewer';
 import type { DocumentItem, Folder } from '../types';
 
@@ -80,6 +88,19 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
   const [wideMode, setWideMode] = useState<boolean>(false);
   const [sessionTokens, setSessionTokens] = useState<{ input: number; output: number }>({ input: 0, output: 0 });
 
+  // Generador y reproductor de audio de clase offline
+  const [showGenModal, setShowGenModal] = useState<boolean>(false);
+  const [genFromSlide, setGenFromSlide] = useState<number>(1);
+  const [genToSlide, setGenToSlide] = useState<number>(1);
+  const [genRate, setGenRate] = useState<string>('+10%');
+  const [isGeneratingAudio, setIsGeneratingAudio] = useState<boolean>(false);
+  const [genProgress, setGenProgress] = useState<{ current: number; total: number } | null>(null);
+  const genCancelRef = useRef<boolean>(false);
+
+  const [showOfflineModal, setShowOfflineModal] = useState<boolean>(false);
+  const [offlineCount, setOfflineCount] = useState<number>(0);
+  const [lastSavedLessonId, setLastSavedLessonId] = useState<string | null>(null);
+
   const wsRef = useRef<WebSocket | null>(null);
   const vadRef = useRef<MicVAD | null>(null);
   const activeTurnIdRef = useRef<string | null>(null);
@@ -101,6 +122,7 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
   }, [selectedFolderId, selectedDocId, currentSlide, slides.length, mode, voice]);
 
   useEffect(() => {
+    listOfflineLessons().then((items) => setOfflineCount(items.length)).catch(() => {});
     getFolders()
       .then((list: Folder[]) => {
         setFolders(list);
@@ -157,6 +179,8 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
         setDocIsPdf(res.isPdf);
         setSlides(res.slides);
         setCurrentSlide(1);
+        setGenFromSlide(1);
+        setGenToSlide(Math.max(1, res.slides.length));
 
         if (res.isPdf) {
           const blobUrl = await getTutorDocumentFileBlobUrl(selectedDocId);
@@ -501,6 +525,80 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
     }
   };
 
+  const startGenerateClassAudio = async () => {
+    if (!selectedDocId || slides.length === 0) return;
+    const from = Math.max(1, Math.min(genFromSlide, slides.length));
+    const to = Math.max(from, Math.min(genToSlide, slides.length));
+    const total = to - from + 1;
+
+    genCancelRef.current = false;
+    setIsGeneratingAudio(true);
+    setGenProgress({ current: 0, total });
+    setErrorMsg(null);
+
+    const generatedSlides: OfflineLessonSlide[] = [];
+    let prevSummary = '';
+
+    try {
+      let pdfBlob: Blob | undefined;
+      if (docIsPdf && docPdfUrl) {
+        try {
+          const resp = await fetch(docPdfUrl);
+          pdfBlob = await resp.blob();
+        } catch {
+          // continuar sin blob PDF si falla
+        }
+      }
+
+      for (let n = from; n <= to; n++) {
+        if (genCancelRef.current) break;
+        setGenProgress({ current: n - from + 1, total });
+
+        const res = await generateSlideAudio(selectedDocId, {
+          slideNumber: n,
+          voice,
+          rate: genRate,
+          previousSummary: prevSummary,
+        });
+
+        generatedSlides.push({
+          slideNumber: res.slideNumber,
+          label: res.label,
+          slideContent: res.slideContent,
+          script: res.script,
+          audioBlob: base64ToMp3Blob(res.audioBase64, res.mimeType),
+        });
+        prevSummary = res.script.slice(-260);
+      }
+
+      if (generatedSlides.length > 0) {
+        const lessonId = `lesson-${selectedDocId}-${Date.now()}`;
+        await saveOfflineLesson({
+          id: lessonId,
+          documentId: selectedDocId,
+          filename: docFilename || 'Presentacion',
+          isPdf: docIsPdf,
+          pdfBlob,
+          voice,
+          createdAt: new Date().toISOString(),
+          fromSlide: generatedSlides[0].slideNumber,
+          toSlide: generatedSlides[generatedSlides.length - 1].slideNumber,
+          slides: generatedSlides,
+        });
+        const items = await listOfflineLessons();
+        setOfflineCount(items.length);
+        setLastSavedLessonId(lessonId);
+        setShowGenModal(false);
+        setShowOfflineModal(true);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Error generando el audio de la clase');
+    } finally {
+      setIsGeneratingAudio(false);
+      setGenProgress(null);
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-3 sm:py-5 space-y-3 sm:space-y-4">
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
@@ -555,6 +653,27 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
                 Explicar clase
               </button>
             )}
+            {selectedDocId && slides.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowGenModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-700"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Generar audio de clase
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setLastSavedLessonId(null);
+                setShowOfflineModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+            >
+              <Headphones className="w-3.5 h-3.5" />
+              Clases Offline ({offlineCount})
+            </button>
             <button
               onClick={handleReset}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 text-slate-600 hover:bg-slate-50"
@@ -742,6 +861,112 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
         </div>
         )}
       </div>
+
+      {showGenModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Download className="w-5 h-5 text-indigo-600" />
+              Generar audio de clase (para estudiar offline)
+            </h2>
+            <p className="text-xs text-slate-500">
+              El profesor interpretará cada hoja usando los conceptos escritos de <strong>{docFilename}</strong> y lo guardará en tu dispositivo para escucharlo sin internet y a la velocidad que quieras.
+            </p>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Desde hoja</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={slides.length}
+                  value={genFromSlide}
+                  disabled={isGeneratingAudio}
+                  onChange={(e) => setGenFromSlide(Number(e.target.value) || 1)}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Hasta hoja</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={slides.length}
+                  value={genToSlide}
+                  disabled={isGeneratingAudio}
+                  onChange={(e) => setGenToSlide(Number(e.target.value) || slides.length)}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Ritmo base</label>
+                <select
+                  value={genRate}
+                  disabled={isGeneratingAudio}
+                  onChange={(e) => setGenRate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white"
+                >
+                  <option value="+0%">Normal</option>
+                  <option value="+10%">Fluido (+10%)</option>
+                  <option value="+20%">Ágil (+20%)</option>
+                </select>
+              </div>
+            </div>
+
+            {genProgress && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs text-indigo-700 font-medium">
+                  <span>Generando hoja {genProgress.current} de {genProgress.total}...</span>
+                  <span>{Math.round((genProgress.current / genProgress.total) * 100)}%</span>
+                </div>
+                <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+                  <div
+                    className="bg-indigo-600 h-2 transition-all"
+                    style={{ width: `${(genProgress.current / genProgress.total) * 100}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              {isGeneratingAudio ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    genCancelRef.current = true;
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-medium bg-rose-100 text-rose-700 hover:bg-rose-200"
+                >
+                  Detener y guardar lo generado
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowGenModal(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-medium border border-slate-200 text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={startGenerateClassAudio}
+                    className="px-4 py-2 rounded-xl text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-700"
+                  >
+                    Generar y guardar offline
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <OfflineLessonsModal
+        open={showOfflineModal}
+        onClose={() => setShowOfflineModal(false)}
+        initialLessonId={lastSavedLessonId}
+      />
     </div>
   );
 };

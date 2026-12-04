@@ -5,6 +5,7 @@ import logging
 import time
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect, status
+from pydantic import BaseModel, Field
 from app import llm
 from app.auth import get_current_user_jwt, verify_jwt_token
 from app.db import get_supabase
@@ -115,6 +116,78 @@ async def get_document_file(
     file_bytes = await asyncio.to_thread(download_storage_file, doc["storage_path"])
     mime = doc.get("mime_type") or "application/octet-stream"
     return Response(content=file_bytes, media_type=mime)
+
+
+class SlideAudioRequest(BaseModel):
+    slideNumber: int = Field(ge=1)
+    voice: str | None = None
+    rate: str = "+10%"
+    previousSummary: str = ""
+
+
+@router.post("/documents/{document_id}/slide-audio")
+async def generate_slide_audio(
+    document_id: str,
+    body: SlideAudioRequest,
+    user_id: str = Depends(get_current_user_jwt),
+):
+    """
+    Genera una explicación interactiva (no solo lectura literal, sino interpretación
+    usando los términos escritos de la diapositiva) y su audio MP3 para estudio offline.
+    """
+    doc, slides = await asyncio.to_thread(_load_document_slides, document_id, user_id)
+    if not slides:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "NO_SLIDES", "message": "El documento no tiene contenido procesado."}},
+        )
+
+    idx = body.slideNumber - 1
+    if idx < 0 or idx >= len(slides):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": {"code": "SLIDE_NOT_FOUND", "message": "Número de hoja fuera de rango."}},
+        )
+
+    current = slides[idx]
+    next_hint = (
+        f"Siguiente hoja ({slides[idx + 1]['slideNumber']} - {slides[idx + 1]['label']}): "
+        f"{slides[idx + 1]['content'][:140]}"
+        if idx + 1 < len(slides)
+        else "Esta es la última hoja de la presentación."
+    )
+
+    system_prompt = (
+        "Eres un profesor universitario cercano, claro y dinámico grabando una clase en audio en español.\n"
+        "Reglas estrictas para el guion de esta hoja:\n"
+        "- NO te limites a leer textualmente las viñetas: interpreta el contenido, explica el porqué, "
+        "da una analogía o ejemplo breve y haz que suene como una clase real e interactiva.\n"
+        "- SÍ debes usar e integrar los términos técnicos, conceptos clave, cifras o frases escritas en la presentación "
+        "para que el estudiante reconozca exactamente lo que ve en la diapositiva.\n"
+        "- Conecta brevemente con la hoja anterior si aplica, y cierra con una transición natural "
+        "(o conclusión si es la última hoja).\n"
+        "- No uses markdown, asteriscos, viñetas ni corchetes. Solo texto hablado natural."
+    )
+
+    user_prompt = (
+        f"Presentación: {doc['filename']} (Hoja {current['slideNumber']} de {len(slides)} — {current['label']})\n"
+        f"Resumen de lo recién explicado en hojas anteriores: {body.previousSummary or 'Inicio de la clase.'}\n\n"
+        f"Contenido escrito de esta hoja:\n{current['content']}\n\n"
+        f"Referencia de continuidad: {next_hint}"
+    )
+
+    script = await asyncio.to_thread(llm.generate_chat_reply, system_prompt, user_prompt, None)
+    mp3_bytes, tts_ms = await synthesize_speech(script, voice=body.voice, rate=body.rate)
+
+    return {
+        "slideNumber": current["slideNumber"],
+        "label": current["label"],
+        "slideContent": current["content"],
+        "script": script,
+        "audioBase64": base64.b64encode(mp3_bytes).decode("ascii"),
+        "mimeType": "audio/mpeg",
+        "ttsLatencyMs": tts_ms,
+    }
 
 
 def _retrieve_tutor_context(
