@@ -4,6 +4,7 @@ import { MicVAD, utils } from '@ricky0123/vad-web';
 import { supabase } from '../supabase';
 import {
   generateSlideAudio,
+  generateSyllabusBlockAudio,
   getFolders,
   getFolderDocuments,
   getTutorDocumentFileBlobUrl,
@@ -90,12 +91,16 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
 
   // Generador y reproductor de audio de clase offline
   const [showGenModal, setShowGenModal] = useState<boolean>(false);
+  const [genMode, setGenMode] = useState<'single' | 'syllabus'>('syllabus');
   const [genFromSlide, setGenFromSlide] = useState<number>(1);
   const [genToSlide, setGenToSlide] = useState<number>(1);
   const [genRate, setGenRate] = useState<string>('+10%');
   const [genSourceIds, setGenSourceIds] = useState<string[]>([]);
+  const [syllabusDocIds, setSyllabusDocIds] = useState<string[]>([]);
+  const [syllabusFocus, setSyllabusFocus] = useState<string>('');
+  const [syllabusBlockSize, setSyllabusBlockSize] = useState<number>(12);
   const [isGeneratingAudio, setIsGeneratingAudio] = useState<boolean>(false);
-  const [genProgress, setGenProgress] = useState<{ current: number; total: number } | null>(null);
+  const [genProgress, setGenProgress] = useState<{ current: number; total: number; label?: string } | null>(null);
   const genCancelRef = useRef<boolean>(false);
 
   const [showOfflineModal, setShowOfflineModal] = useState<boolean>(false);
@@ -602,6 +607,99 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
     }
   };
 
+  const startGenerateSyllabusAudio = async () => {
+    const selectedDocs = documents.filter((d) => syllabusDocIds.includes(d.id));
+    if (selectedDocs.length === 0) {
+      setErrorMsg('Selecciona al menos un documento del temario.');
+      return;
+    }
+
+    genCancelRef.current = false;
+    setIsGeneratingAudio(true);
+    setErrorMsg(null);
+
+    try {
+      // 1. Calcular los bloques de todos los documentos seleccionados
+      const blocks: Array<{ doc: DocumentItem; fromSlide: number; toSlide: number }> = [];
+      for (const doc of selectedDocs) {
+        const meta = await getTutorDocumentSlides(doc.id);
+        const total = Math.max(1, meta.totalSlides);
+        const step = Math.max(4, syllabusBlockSize);
+        for (let start = 1; start <= total; start += step) {
+          blocks.push({
+            doc,
+            fromSlide: start,
+            toSlide: Math.min(total, start + step - 1),
+          });
+        }
+      }
+
+      if (blocks.length === 0) {
+        throw new Error('No se encontraron hojas procesadas en los documentos seleccionados.');
+      }
+
+      const generatedBlocks: OfflineLessonSlide[] = [];
+      let prevSummary = '';
+
+      for (let i = 0; i < blocks.length; i++) {
+        if (genCancelRef.current) break;
+        const b = blocks[i];
+        setGenProgress({
+          current: i + 1,
+          total: blocks.length,
+          label: `${b.doc.filename} (hojas ${b.fromSlide}-${b.toSlide})`,
+        });
+
+        const res = await generateSyllabusBlockAudio({
+          documentId: b.doc.id,
+          fromSlide: b.fromSlide,
+          toSlide: b.toSlide,
+          syllabusFocus,
+          voice,
+          rate: genRate,
+          previousSummary: prevSummary,
+          isFirstBlock: i === 0,
+          isLastBlock: i === blocks.length - 1,
+        });
+
+        generatedBlocks.push({
+          slideNumber: i + 1,
+          label: res.label,
+          slideContent: res.slideContent,
+          script: res.script,
+          audioBlob: base64ToMp3Blob(res.audioBase64, res.mimeType),
+        });
+        prevSummary = res.script.slice(-280);
+      }
+
+      if (generatedBlocks.length > 0) {
+        const folderName = folders.find((f) => f.id === selectedFolderId)?.name || 'Temario_Completo';
+        const lessonId = `syllabus-${Date.now()}`;
+        await saveOfflineLesson({
+          id: lessonId,
+          documentId: selectedDocs[0].id,
+          filename: `${folderName} (Clase Completa)`,
+          isPdf: false,
+          voice,
+          createdAt: new Date().toISOString(),
+          fromSlide: 1,
+          toSlide: generatedBlocks.length,
+          slides: generatedBlocks,
+        });
+        const items = await listOfflineLessons();
+        setOfflineCount(items.length);
+        setLastSavedLessonId(lessonId);
+        setShowGenModal(false);
+        setShowOfflineModal(true);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Error generando la clase completa del temario');
+    } finally {
+      setIsGeneratingAudio(false);
+      setGenProgress(null);
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-3 sm:py-5 space-y-3 sm:space-y-4">
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
@@ -656,11 +754,12 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
                 Explicar clase
               </button>
             )}
-            {selectedDocId && slides.length > 0 && (
+            {documents.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
                   setGenSourceIds(documents.filter((d) => d.id !== selectedDocId).map((d) => d.id));
+                  setSyllabusDocIds(documents.map((d) => d.id));
                   setShowGenModal(true);
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-700"
@@ -870,106 +969,228 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
 
       {showGenModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg p-5 space-y-4 max-h-[92vh] overflow-y-auto">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Download className="w-5 h-5 text-indigo-600" />
               Generar audio de clase (para estudiar offline)
             </h2>
-            <p className="text-xs text-slate-500">
-              El profesor interpretará cada hoja usando los conceptos escritos de <strong>{docFilename}</strong> y lo guardará en tu dispositivo para escucharlo sin internet y a la velocidad que quieras.
-            </p>
 
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Desde hoja</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={slides.length}
-                  value={genFromSlide}
-                  disabled={isGeneratingAudio}
-                  onChange={(e) => setGenFromSlide(Number(e.target.value) || 1)}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Hasta hoja</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={slides.length}
-                  value={genToSlide}
-                  disabled={isGeneratingAudio}
-                  onChange={(e) => setGenToSlide(Number(e.target.value) || slides.length)}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Ritmo base</label>
-                <select
-                  value={genRate}
-                  disabled={isGeneratingAudio}
-                  onChange={(e) => setGenRate(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white"
-                >
-                  <option value="+0%">Normal</option>
-                  <option value="+10%">Fluido (+10%)</option>
-                  <option value="+20%">Ágil (+20%)</option>
-                </select>
-              </div>
+            <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl">
+              <button
+                type="button"
+                disabled={isGeneratingAudio}
+                onClick={() => setGenMode('syllabus')}
+                className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition ${
+                  genMode === 'syllabus'
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Todo el temario (1 solo audio)
+              </button>
+              <button
+                type="button"
+                disabled={isGeneratingAudio || !selectedDocId}
+                onClick={() => setGenMode('single')}
+                className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition disabled:opacity-40 ${
+                  genMode === 'single'
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                1 Documento (hoja por hoja)
+              </button>
             </div>
 
-            {documents.filter((d) => d.id !== selectedDocId).length > 0 && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-slate-600">
-                    Fuentes adicionales (prácticas, guías, libros)
-                  </label>
-                  <button
-                    type="button"
-                    disabled={isGeneratingAudio}
-                    onClick={() => {
-                      const others = documents.filter((d) => d.id !== selectedDocId).map((d) => d.id);
-                      setGenSourceIds((prev) => (prev.length === others.length ? [] : others));
-                    }}
-                    className="text-[11px] font-medium text-indigo-600 hover:underline"
-                  >
-                    {genSourceIds.length === documents.filter((d) => d.id !== selectedDocId).length
-                      ? 'Quitar todas'
-                      : 'Seleccionar todas'}
-                  </button>
+            {genMode === 'syllabus' ? (
+              <div className="space-y-3">
+                <p className="text-xs text-slate-500">
+                  Une todos los documentos que marques en <strong>una sola clase continua</strong> y un único MP3 descargable para estudiar sin internet.
+                </p>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-600">
+                      Documentos a incluir ({syllabusDocIds.length}/{documents.length})
+                    </label>
+                    <button
+                      type="button"
+                      disabled={isGeneratingAudio}
+                      onClick={() =>
+                        setSyllabusDocIds((prev) =>
+                          prev.length === documents.length ? [] : documents.map((d) => d.id),
+                        )
+                      }
+                      className="text-[11px] font-medium text-indigo-600 hover:underline"
+                    >
+                      {syllabusDocIds.length === documents.length ? 'Quitar todos' : 'Seleccionar todos'}
+                    </button>
+                  </div>
+                  <div className="max-h-32 overflow-y-auto rounded-lg border border-slate-200 p-2 space-y-1 bg-slate-50">
+                    {documents.map((d) => (
+                      <label key={d.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          disabled={isGeneratingAudio}
+                          checked={syllabusDocIds.includes(d.id)}
+                          onChange={(e) =>
+                            setSyllabusDocIds((prev) =>
+                              e.target.checked ? [...prev, d.id] : prev.filter((id) => id !== d.id),
+                            )
+                          }
+                          className="rounded border-slate-300 text-indigo-600"
+                        />
+                        <span className="truncate">{d.filename}</span>
+                      </label>
+                    ))}
+                  </div>
                 </div>
-                <div className="max-h-32 overflow-y-auto rounded-lg border border-slate-200 p-2 space-y-1 bg-slate-50">
-                  {documents
-                    .filter((d) => d.id !== selectedDocId)
-                    .map((d) => {
-                      const checked = genSourceIds.includes(d.id);
-                      return (
-                        <label key={d.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            disabled={isGeneratingAudio}
-                            checked={checked}
-                            onChange={(e) => {
-                              setGenSourceIds((prev) =>
-                                e.target.checked ? [...prev, d.id] : prev.filter((id) => id !== d.id),
-                              );
-                            }}
-                            className="rounded border-slate-300 text-indigo-600"
-                          />
-                          <span className="truncate">{d.filename}</span>
-                        </label>
-                      );
-                    })}
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Temario o enfoque del examen (opcional)
+                  </label>
+                  <textarea
+                    rows={3}
+                    disabled={isGeneratingAudio}
+                    value={syllabusFocus}
+                    onChange={(e) => setSyllabusFocus(e.target.value)}
+                    placeholder="Pega aquí el temario o indicaciones (ej: evaluar dominio conceptual de los 3 laboratorios sin programación)..."
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Detalle por bloque</label>
+                    <select
+                      value={syllabusBlockSize}
+                      disabled={isGeneratingAudio}
+                      onChange={(e) => setSyllabusBlockSize(Number(e.target.value))}
+                      className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white"
+                    >
+                      <option value={8}>Detallado (~8 hojas/bloque)</option>
+                      <option value={12}>Equilibrado (~12 hojas/bloque)</option>
+                      <option value={18}>Resumen ágil (~18 hojas/bloque)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Ritmo base</label>
+                    <select
+                      value={genRate}
+                      disabled={isGeneratingAudio}
+                      onChange={(e) => setGenRate(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white"
+                    >
+                      <option value="+0%">Normal</option>
+                      <option value="+10%">Fluido (+10%)</option>
+                      <option value="+20%">Ágil (+20%)</option>
+                    </select>
+                  </div>
                 </div>
               </div>
+            ) : (
+              <>
+                <p className="text-xs text-slate-500">
+                  El profesor interpretará cada hoja usando los conceptos escritos de <strong>{docFilename}</strong> y lo guardará en tu dispositivo para escucharlo sin internet y a la velocidad que quieras.
+                </p>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Desde hoja</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={slides.length}
+                      value={genFromSlide}
+                      disabled={isGeneratingAudio}
+                      onChange={(e) => setGenFromSlide(Number(e.target.value) || 1)}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Hasta hoja</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={slides.length}
+                      value={genToSlide}
+                      disabled={isGeneratingAudio}
+                      onChange={(e) => setGenToSlide(Number(e.target.value) || slides.length)}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Ritmo base</label>
+                    <select
+                      value={genRate}
+                      disabled={isGeneratingAudio}
+                      onChange={(e) => setGenRate(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white"
+                    >
+                      <option value="+0%">Normal</option>
+                      <option value="+10%">Fluido (+10%)</option>
+                      <option value="+20%">Ágil (+20%)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {documents.filter((d) => d.id !== selectedDocId).length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-medium text-slate-600">
+                        Fuentes adicionales (prácticas, guías, libros)
+                      </label>
+                      <button
+                        type="button"
+                        disabled={isGeneratingAudio}
+                        onClick={() => {
+                          const others = documents.filter((d) => d.id !== selectedDocId).map((d) => d.id);
+                          setGenSourceIds((prev) => (prev.length === others.length ? [] : others));
+                        }}
+                        className="text-[11px] font-medium text-indigo-600 hover:underline"
+                      >
+                        {genSourceIds.length === documents.filter((d) => d.id !== selectedDocId).length
+                          ? 'Quitar todas'
+                          : 'Seleccionar todas'}
+                      </button>
+                    </div>
+                    <div className="max-h-32 overflow-y-auto rounded-lg border border-slate-200 p-2 space-y-1 bg-slate-50">
+                      {documents
+                        .filter((d) => d.id !== selectedDocId)
+                        .map((d) => {
+                          const checked = genSourceIds.includes(d.id);
+                          return (
+                            <label key={d.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                disabled={isGeneratingAudio}
+                                checked={checked}
+                                onChange={(e) => {
+                                  setGenSourceIds((prev) =>
+                                    e.target.checked ? [...prev, d.id] : prev.filter((id) => id !== d.id),
+                                  );
+                                }}
+                                className="rounded border-slate-300 text-indigo-600"
+                              />
+                              <span className="truncate">{d.filename}</span>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+              </>
             )}
 
             {genProgress && (
               <div className="space-y-1.5">
-                <div className="flex justify-between text-xs text-indigo-700 font-medium">
-                  <span>Generando hoja {genProgress.current} de {genProgress.total}...</span>
-                  <span>{Math.round((genProgress.current / genProgress.total) * 100)}%</span>
+                <div className="flex justify-between text-xs text-indigo-700 font-medium gap-2">
+                  <span className="truncate">
+                    Generando {genProgress.current} de {genProgress.total}
+                    {genProgress.label ? `: ${genProgress.label}` : '...'}
+                  </span>
+                  <span className="shrink-0">{Math.round((genProgress.current / genProgress.total) * 100)}%</span>
                 </div>
                 <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
                   <div
@@ -1002,10 +1223,10 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
                   </button>
                   <button
                     type="button"
-                    onClick={startGenerateClassAudio}
+                    onClick={genMode === 'syllabus' ? startGenerateSyllabusAudio : startGenerateClassAudio}
                     className="px-4 py-2 rounded-xl text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-700"
                   >
-                    Generar y guardar offline
+                    {genMode === 'syllabus' ? 'Generar clase completa (1 audio)' : 'Generar y guardar offline'}
                   </button>
                 </>
               )}

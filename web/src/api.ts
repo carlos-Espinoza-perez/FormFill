@@ -138,6 +138,37 @@ export async function generateSlideAudio(
   });
 }
 
+export interface SyllabusBlockResponse {
+  documentId: string;
+  filename: string;
+  fromSlide: number;
+  toSlide: number;
+  label: string;
+  slideContent: string;
+  script: string;
+  audioBase64: string;
+  mimeType: string;
+  ttsLatencyMs: number;
+}
+
+export async function generateSyllabusBlockAudio(payload: {
+  documentId: string;
+  fromSlide: number;
+  toSlide: number;
+  syllabusFocus?: string;
+  voice?: string;
+  rate?: string;
+  previousSummary?: string;
+  isFirstBlock?: boolean;
+  isLastBlock?: boolean;
+}): Promise<SyllabusBlockResponse> {
+  return request<SyllabusBlockResponse>('/tutor/syllabus-audio-block', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function uploadDocuments(folderId: string, files: File[]): Promise<DocumentItem[]> {
   const headers = await getAuthHeader();
   const formData = new FormData();

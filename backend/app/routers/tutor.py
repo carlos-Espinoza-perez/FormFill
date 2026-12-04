@@ -234,6 +234,101 @@ async def generate_slide_audio(
     }
 
 
+class SyllabusBlockRequest(BaseModel):
+    documentId: str
+    fromSlide: int = Field(ge=1)
+    toSlide: int = Field(ge=1)
+    syllabusFocus: str = ""
+    voice: str | None = None
+    rate: str = "+10%"
+    previousSummary: str = ""
+    isFirstBlock: bool = False
+    isLastBlock: bool = False
+
+
+@router.post("/syllabus-audio-block")
+async def generate_syllabus_block_audio(
+    body: SyllabusBlockRequest,
+    user_id: str = Depends(get_current_user_jwt),
+):
+    """
+    Genera un bloque de audio continuo para una clase unificada de múltiples documentos
+    (temario completo de examen), resumiendo e interpretando un rango de hojas.
+    """
+    doc, slides = await asyncio.to_thread(_load_document_slides, body.documentId, user_id)
+    if not slides:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "NO_SLIDES", "message": "El documento no tiene contenido procesado."}},
+        )
+
+    start_idx = max(0, body.fromSlide - 1)
+    end_idx = min(len(slides), body.toSlide)
+    selected = slides[start_idx:end_idx]
+    if not selected:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "EMPTY_RANGE", "message": "Rango de hojas vacío."}},
+        )
+
+    block_text = "\n\n".join(
+        f"[{s['label']}]\n{s['content'][:900]}" for s in selected
+    )
+    if len(block_text) > 9000:
+        block_text = block_text[:9000]
+
+    opening_rule = (
+        "- Es el INICIO de la clase completa: saluda brevemente y presenta el propósito de repasar todo el temario."
+        if body.isFirstBlock
+        else "- NO saludes de nuevo ni reinicies la clase: continúa de forma fluida desde el bloque anterior."
+    )
+    closing_rule = (
+        "- Es el CIERRE de toda la clase: haz una conclusión integradora final y desea éxito en el examen."
+        if body.isLastBlock
+        else "- Termina con una transición suave hacia el siguiente bloque o tema."
+    )
+    focus_section = (
+        f"\n\nTemario y enfoque indicado por el estudiante:\n{body.syllabusFocus.strip()}"
+        if body.syllabusFocus.strip()
+        else ""
+    )
+
+    system_prompt = (
+        "Eres un profesor universitario experto grabando una única clase magistral continua de repaso para examen en español.\n"
+        "Reglas estrictas:\n"
+        "- Interpreta y explica los conceptos clave, procedimientos y relaciones causa-efecto con claridad; "
+        "NO leas listas de forma robótica.\n"
+        "- Integra los términos técnicos exactos escritos en las diapositivas o prácticas.\n"
+        "- Si el bloque corresponde a un laboratorio o práctica, enfócate en el dominio conceptual, propósito de cada equipo/protocolo y flujo del procedimiento.\n"
+        f"{opening_rule}\n"
+        f"{closing_rule}\n"
+        "- Extensión ideal: explicación sólida y clara de unas 220 a 340 palabras (texto hablado natural, sin markdown, viñetas ni corchetes)."
+    )
+
+    user_prompt = (
+        f"Documento actual: {doc['filename']} (Hojas {selected[0]['slideNumber']}–{selected[-1]['slideNumber']} de {len(slides)})\n"
+        f"Resumen de lo recién explicado en el bloque anterior: {body.previousSummary or 'Inicio de la sesión.'}\n"
+        f"{focus_section}\n\n"
+        f"Contenido de este bloque:\n{block_text}"
+    )
+
+    script = await asyncio.to_thread(llm.generate_chat_reply, system_prompt, user_prompt, None)
+    mp3_bytes, tts_ms = await synthesize_speech(script, voice=body.voice, rate=body.rate)
+
+    return {
+        "documentId": doc["id"],
+        "filename": doc["filename"],
+        "fromSlide": selected[0]["slideNumber"],
+        "toSlide": selected[-1]["slideNumber"],
+        "label": f"{doc['filename']} (Hojas {selected[0]['slideNumber']}–{selected[-1]['slideNumber']})",
+        "slideContent": block_text,
+        "script": script,
+        "audioBase64": base64.b64encode(mp3_bytes).decode("ascii"),
+        "mimeType": "audio/mpeg",
+        "ttsLatencyMs": tts_ms,
+    }
+
+
 def _retrieve_tutor_context(
     query_text: str,
     user_id: str,
