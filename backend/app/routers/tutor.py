@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from app import llm
 from app.auth import get_current_user_jwt, verify_jwt_token
 from app.db import get_supabase
-from app.routers.documents import download_storage_file
+from app.routers.documents import download_storage_file, remove_storage_files, upload_storage_file
 from app.services.voice import SentenceBuffer, SlideMarkerParser, synthesize_speech, transcribe_audio
 
 logger = logging.getLogger(__name__)
@@ -327,6 +327,140 @@ async def generate_syllabus_block_audio(
         "mimeType": "audio/mpeg",
         "ttsLatencyMs": tts_ms,
     }
+
+
+class CloudLessonSlide(BaseModel):
+    slideNumber: int
+    label: str
+    slideContent: str
+    script: str
+    audioBase64: str
+
+
+class CloudLessonCreate(BaseModel):
+    id: str
+    documentId: str
+    filename: str
+    isPdf: bool = False
+    voice: str
+    createdAt: str
+    fromSlide: int
+    toSlide: int
+    slides: list[CloudLessonSlide]
+
+
+def _lesson_index_path(user_id: str) -> str:
+    return f"{user_id}/offline_lessons/index.json"
+
+
+def _lesson_file_path(user_id: str, lesson_id: str) -> str:
+    safe_id = "".join(c for c in lesson_id if c.isalnum() or c in "-_")
+    return f"{user_id}/offline_lessons/{safe_id}.json"
+
+
+def _read_lesson_index(user_id: str) -> list[dict[str, Any]]:
+    try:
+        raw = download_storage_file(_lesson_index_path(user_id))
+        data = json.loads(raw.decode("utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _write_lesson_index(user_id: str, items: list[dict[str, Any]]) -> None:
+    payload = json.dumps(items, ensure_ascii=False).encode("utf-8")
+    upload_storage_file(_lesson_index_path(user_id), payload, "application/json")
+
+
+@router.get("/lessons")
+async def list_cloud_lessons(user_id: str = Depends(get_current_user_jwt)):
+    items = await asyncio.to_thread(_read_lesson_index, user_id)
+    items.sort(key=lambda x: x.get("createdAt", ""), reverse=True)
+    return items
+
+
+@router.post("/lessons")
+async def save_cloud_lesson(
+    body: CloudLessonCreate,
+    user_id: str = Depends(get_current_user_jwt),
+):
+    def _save() -> dict[str, Any]:
+        lesson_dict = body.model_dump()
+        upload_storage_file(
+            _lesson_file_path(user_id, body.id),
+            json.dumps(lesson_dict, ensure_ascii=False).encode("utf-8"),
+            "application/json",
+        )
+        summary = {
+            "id": body.id,
+            "documentId": body.documentId,
+            "filename": body.filename,
+            "isPdf": body.isPdf,
+            "voice": body.voice,
+            "createdAt": body.createdAt,
+            "fromSlide": body.fromSlide,
+            "toSlide": body.toSlide,
+            "slideCount": len(body.slides),
+        }
+        items = [it for it in _read_lesson_index(user_id) if it.get("id") != body.id]
+        items.insert(0, summary)
+        _write_lesson_index(user_id, items)
+        return summary
+
+    return await asyncio.to_thread(_save)
+
+
+@router.get("/lessons/{lesson_id}")
+async def get_cloud_lesson(
+    lesson_id: str,
+    user_id: str = Depends(get_current_user_jwt),
+):
+    try:
+        raw = await asyncio.to_thread(download_storage_file, _lesson_file_path(user_id, lesson_id))
+        return json.loads(raw.decode("utf-8"))
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": {"code": "NOT_FOUND", "message": "Clase guardada no encontrada."}},
+        )
+
+
+@router.get("/lessons/{lesson_id}/mp3")
+async def download_cloud_lesson_mp3(
+    lesson_id: str,
+    user_id: str = Depends(get_current_user_jwt),
+):
+    try:
+        raw = await asyncio.to_thread(download_storage_file, _lesson_file_path(user_id, lesson_id))
+        lesson = json.loads(raw.decode("utf-8"))
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": {"code": "NOT_FOUND", "message": "Clase guardada no encontrada."}},
+        )
+
+    mp3_parts = [base64.b64decode(s["audioBase64"]) for s in lesson.get("slides", []) if s.get("audioBase64")]
+    combined = b"".join(mp3_parts)
+    safe_name = (lesson.get("filename") or "clase").replace('"', "").replace("/", "_")
+    return Response(
+        content=combined,
+        media_type="audio/mpeg",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.mp3"'},
+    )
+
+
+@router.delete("/lessons/{lesson_id}")
+async def delete_cloud_lesson(
+    lesson_id: str,
+    user_id: str = Depends(get_current_user_jwt),
+):
+    def _delete() -> None:
+        remove_storage_files([_lesson_file_path(user_id, lesson_id)])
+        items = [it for it in _read_lesson_index(user_id) if it.get("id") != lesson_id]
+        _write_lesson_index(user_id, items)
+
+    await asyncio.to_thread(_delete)
+    return {"status": "deleted", "id": lesson_id}
 
 
 def _retrieve_tutor_context(

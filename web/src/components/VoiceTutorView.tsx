@@ -9,6 +9,7 @@ import {
   getFolderDocuments,
   getTutorDocumentFileBlobUrl,
   getTutorDocumentSlides,
+  saveCloudLesson,
   type TutorSlide,
 } from '../api';
 import {
@@ -543,6 +544,13 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
     setErrorMsg(null);
 
     const generatedSlides: OfflineLessonSlide[] = [];
+    const cloudSlides: Array<{
+      slideNumber: number;
+      label: string;
+      slideContent: string;
+      script: string;
+      audioBase64: string;
+    }> = [];
     let prevSummary = '';
 
     try {
@@ -576,11 +584,19 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
           script: res.script,
           audioBlob: base64ToMp3Blob(res.audioBase64, res.mimeType),
         });
+        cloudSlides.push({
+          slideNumber: res.slideNumber,
+          label: res.label,
+          slideContent: res.slideContent,
+          script: res.script,
+          audioBase64: res.audioBase64,
+        });
         prevSummary = res.script.slice(-260);
       }
 
       if (generatedSlides.length > 0) {
         const lessonId = `lesson-${selectedDocId}-${Date.now()}`;
+        const createdAt = new Date().toISOString();
         await saveOfflineLesson({
           id: lessonId,
           documentId: selectedDocId,
@@ -588,11 +604,26 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
           isPdf: docIsPdf,
           pdfBlob,
           voice,
-          createdAt: new Date().toISOString(),
+          createdAt,
           fromSlide: generatedSlides[0].slideNumber,
           toSlide: generatedSlides[generatedSlides.length - 1].slideNumber,
           slides: generatedSlides,
         });
+        try {
+          await saveCloudLesson({
+            id: lessonId,
+            documentId: selectedDocId,
+            filename: docFilename || 'Presentacion',
+            isPdf: docIsPdf,
+            voice,
+            createdAt,
+            fromSlide: generatedSlides[0].slideNumber,
+            toSlide: generatedSlides[generatedSlides.length - 1].slideNumber,
+            slides: cloudSlides,
+          });
+        } catch {
+          // Si falla la nube, al menos quedó guardado localmente
+        }
         const items = await listOfflineLessons();
         setOfflineCount(items.length);
         setLastSavedLessonId(lessonId);
@@ -639,6 +670,13 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
       }
 
       const generatedBlocks: OfflineLessonSlide[] = [];
+      const cloudBlocks: Array<{
+        slideNumber: number;
+        label: string;
+        slideContent: string;
+        script: string;
+        audioBase64: string;
+      }> = [];
       let prevSummary = '';
 
       for (let i = 0; i < blocks.length; i++) {
@@ -669,23 +707,46 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
           script: res.script,
           audioBlob: base64ToMp3Blob(res.audioBase64, res.mimeType),
         });
+        cloudBlocks.push({
+          slideNumber: i + 1,
+          label: res.label,
+          slideContent: res.slideContent,
+          script: res.script,
+          audioBase64: res.audioBase64,
+        });
         prevSummary = res.script.slice(-280);
       }
 
       if (generatedBlocks.length > 0) {
         const folderName = folders.find((f) => f.id === selectedFolderId)?.name || 'Temario_Completo';
         const lessonId = `syllabus-${Date.now()}`;
+        const createdAt = new Date().toISOString();
         await saveOfflineLesson({
           id: lessonId,
           documentId: selectedDocs[0].id,
           filename: `${folderName} (Clase Completa)`,
           isPdf: false,
           voice,
-          createdAt: new Date().toISOString(),
+          createdAt,
           fromSlide: 1,
           toSlide: generatedBlocks.length,
           slides: generatedBlocks,
         });
+        try {
+          await saveCloudLesson({
+            id: lessonId,
+            documentId: selectedDocs[0].id,
+            filename: `${folderName} (Clase Completa)`,
+            isPdf: false,
+            voice,
+            createdAt,
+            fromSlide: 1,
+            toSlide: generatedBlocks.length,
+            slides: cloudBlocks,
+          });
+        } catch {
+          // Si falla la nube, quedó guardado localmente
+        }
         const items = await listOfflineLessons();
         setOfflineCount(items.length);
         setLastSavedLessonId(lessonId);

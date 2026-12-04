@@ -169,6 +169,65 @@ export async function generateSyllabusBlockAudio(payload: {
   });
 }
 
+export interface CloudLessonSummary {
+  id: string;
+  documentId: string;
+  filename: string;
+  isPdf: boolean;
+  voice: string;
+  createdAt: string;
+  fromSlide: number;
+  toSlide: number;
+  slideCount: number;
+}
+
+export interface CloudLessonFull extends CloudLessonSummary {
+  slides: Array<{
+    slideNumber: number;
+    label: string;
+    slideContent: string;
+    script: string;
+    audioBase64: string;
+  }>;
+}
+
+export async function listCloudLessons(): Promise<CloudLessonSummary[]> {
+  return request<CloudLessonSummary[]>('/tutor/lessons');
+}
+
+export async function saveCloudLesson(payload: Omit<CloudLessonFull, 'slideCount'>): Promise<CloudLessonSummary> {
+  return request<CloudLessonSummary>('/tutor/lessons', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getCloudLesson(lessonId: string): Promise<CloudLessonFull> {
+  return request<CloudLessonFull>(`/tutor/lessons/${lessonId}`);
+}
+
+export async function downloadCloudLessonMp3(lessonId: string, filename: string): Promise<void> {
+  const headers = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/tutor/lessons/${lessonId}/mp3`, { headers });
+  if (!res.ok) {
+    throw new Error(`Error descargando MP3 (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${filename.replace(/\.[^.]+$/, '')}.mp3`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export async function deleteCloudLesson(lessonId: string): Promise<void> {
+  await request<void>(`/tutor/lessons/${lessonId}`, { method: 'DELETE' });
+}
+
 export async function uploadDocuments(folderId: string, files: File[]): Promise<DocumentItem[]> {
   const headers = await getAuthHeader();
   const formData = new FormData();

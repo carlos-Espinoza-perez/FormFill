@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Cloud,
+  CloudDownload,
   Download,
   Headphones,
   Pause,
@@ -10,9 +12,19 @@ import {
   X,
 } from 'lucide-react';
 import {
+  deleteCloudLesson,
+  downloadCloudLessonMp3,
+  getCloudLesson,
+  getTutorDocumentFileBlobUrl,
+  listCloudLessons,
+  type CloudLessonSummary,
+} from '../api';
+import {
+  base64ToMp3Blob,
   deleteOfflineLesson,
   downloadLessonMp3,
   listOfflineLessons,
+  saveOfflineLesson,
   type OfflineLesson,
 } from '../offlineLessons';
 import { SlideViewer } from './SlideViewer';
@@ -31,6 +43,10 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
   initialLessonId,
 }) => {
   const [lessons, setLessons] = useState<OfflineLesson[]>([]);
+  const [cloudLessons, setCloudLessons] = useState<CloudLessonSummary[]>([]);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+
   const [activeLesson, setActiveLesson] = useState<OfflineLesson | null>(null);
   const [activeSlideIdx, setActiveSlideIdx] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -41,19 +57,26 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
   const currentAudioUrlRef = useRef<string | null>(null);
 
   const refreshList = async () => {
-    const items = await listOfflineLessons();
-    setLessons(items);
+    const localItems = await listOfflineLessons();
+    setLessons(localItems);
+
     if (initialLessonId) {
-      const found = items.find((l) => l.id === initialLessonId);
+      const found = localItems.find((l) => l.id === initialLessonId);
       if (found) {
         setActiveLesson(found);
         setActiveSlideIdx(0);
-        return;
       }
-    }
-    if (!activeLesson && items.length > 0) {
-      setActiveLesson(items[0]);
+    } else if (!activeLesson && localItems.length > 0) {
+      setActiveLesson(localItems[0]);
       setActiveSlideIdx(0);
+    }
+
+    try {
+      setCloudError(null);
+      const remote = await listCloudLessons();
+      setCloudLessons(remote);
+    } catch {
+      setCloudError('Sin conexión con la nube (mostrando solo clases locales).');
     }
   };
 
@@ -136,7 +159,7 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDeleteLocal = async (id: string) => {
     await deleteOfflineLesson(id);
     if (activeLesson?.id === id) {
       setActiveLesson(null);
@@ -145,8 +168,63 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
     await refreshList();
   };
 
+  const handleDeleteCloud = async (id: string) => {
+    await deleteCloudLesson(id);
+    await refreshList();
+  };
+
+  const handleDownloadCloudToDevice = async (summary: CloudLessonSummary) => {
+    setDownloadingId(summary.id);
+    setCloudError(null);
+    try {
+      const full = await getCloudLesson(summary.id);
+      let pdfBlob: Blob | undefined;
+      if (full.isPdf && full.documentId) {
+        try {
+          const blobUrl = await getTutorDocumentFileBlobUrl(full.documentId);
+          const resp = await fetch(blobUrl);
+          pdfBlob = await resp.blob();
+          URL.revokeObjectURL(blobUrl);
+        } catch {
+          // continuar sin PDF visual si falla
+        }
+      }
+
+      const offlineObj: OfflineLesson = {
+        id: full.id,
+        documentId: full.documentId,
+        filename: full.filename,
+        isPdf: full.isPdf,
+        pdfBlob,
+        voice: full.voice,
+        createdAt: full.createdAt,
+        fromSlide: full.fromSlide,
+        toSlide: full.toSlide,
+        slides: full.slides.map((s) => ({
+          slideNumber: s.slideNumber,
+          label: s.label,
+          slideContent: s.slideContent,
+          script: s.script,
+          audioBlob: base64ToMp3Blob(s.audioBase64, 'audio/mpeg'),
+        })),
+      };
+
+      await saveOfflineLesson(offlineObj);
+      await refreshList();
+      setIsPlaying(false);
+      setActiveLesson(offlineObj);
+      setActiveSlideIdx(0);
+    } catch (err: any) {
+      setCloudError(err?.message || 'Error descargando la clase desde la nube');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   if (!open) return null;
 
+  const localIds = new Set(lessons.map((l) => l.id));
+  const cloudOnly = cloudLessons.filter((c) => !localIds.has(c.id));
   const currentSlideObj = activeLesson?.slides[activeSlideIdx];
   const mappedSlides = activeLesson
     ? activeLesson.slides.map((s) => ({
@@ -163,7 +241,7 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
           <div className="flex items-center gap-2">
             <Headphones className="w-5 h-5 text-blue-600" />
             <h2 className="font-bold text-slate-900 text-sm sm:text-base">
-              Clases Guardadas (Modo Offline)
+              Clases Guardadas (Nube y Offline)
             </h2>
           </div>
           <button
@@ -176,17 +254,17 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-4 space-y-2 border-b lg:border-b-0 lg:border-r border-slate-200 pb-3 lg:pb-0 lg:pr-3">
-            <p className="text-xs font-semibold text-slate-500 uppercase">
-              Tus audios descargados ({lessons.length})
-            </p>
-            {lessons.length === 0 ? (
-              <p className="text-xs text-slate-400 py-6 text-center">
-                Aún no tienes clases guardadas. Usa el botón "Generar audio de clase" para crear una y escucharla sin internet.
+          <div className="lg:col-span-4 space-y-4 border-b lg:border-b-0 lg:border-r border-slate-200 pb-3 lg:pb-0 lg:pr-3 max-h-80 lg:max-h-[580px] overflow-y-auto">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-500 uppercase">
+                En este dispositivo ({lessons.length})
               </p>
-            ) : (
-              <div className="space-y-2 max-h-60 lg:max-h-[520px] overflow-y-auto">
-                {lessons.map((l) => (
+              {lessons.length === 0 ? (
+                <p className="text-xs text-slate-400 py-2">
+                  No hay clases descargadas en este dispositivo todavía.
+                </p>
+              ) : (
+                lessons.map((l) => (
                   <div
                     key={l.id}
                     onClick={() => {
@@ -204,7 +282,7 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-slate-800 truncate">{l.filename}</p>
                         <p className="text-xs text-slate-500">
-                          Hojas {l.fromSlide}–{l.toSlide} ({l.slides.length} audios)
+                          Hojas/Bloques {l.fromSlide}–{l.toSlide} ({l.slides.length} audios)
                         </p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -223,19 +301,74 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleDelete(l.id);
+                            handleDeleteLocal(l.id);
                           }}
                           className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-100"
-                          title="Eliminar"
+                          title="Eliminar de este dispositivo"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
+                ))
+              )}
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-slate-200">
+              <p className="text-xs font-semibold text-indigo-600 uppercase flex items-center gap-1.5">
+                <Cloud className="w-3.5 h-3.5" />
+                En tu cuenta / Nube ({cloudOnly.length})
+              </p>
+              {cloudError && <p className="text-[11px] text-amber-600">{cloudError}</p>}
+              {cloudOnly.length === 0 ? (
+                <p className="text-xs text-slate-400 py-2">
+                  {cloudLessons.length > 0
+                    ? 'Todas tus clases de la nube ya están descargadas aquí.'
+                    : 'No hay clases pendientes en tu cuenta.'}
+                </p>
+              ) : (
+                cloudOnly.map((c) => (
+                  <div key={c.id} className="p-3 rounded-xl border border-indigo-100 bg-indigo-50/40 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-800 truncate">{c.filename}</p>
+                        <p className="text-xs text-slate-500">
+                          {c.slideCount} bloques/hojas · Lista en tu cuenta
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCloud(c.id)}
+                        className="p-1 rounded-lg text-rose-500 hover:bg-rose-100 shrink-0"
+                        title="Eliminar de la nube"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        disabled={downloadingId === c.id}
+                        onClick={() => handleDownloadCloudToDevice(c)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                      >
+                        <CloudDownload className="w-3.5 h-3.5" />
+                        {downloadingId === c.id ? 'Descargando...' : 'Guardar para offline'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => downloadCloudLessonMp3(c.id, c.filename)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        MP3
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
 
           <div className="lg:col-span-8 flex flex-col space-y-3">
@@ -268,11 +401,11 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
                       <SkipForward className="w-4 h-4" />
                     </button>
                     <span className="text-xs text-slate-300 ml-1">
-                      Hoja {currentSlideObj.slideNumber} ({activeSlideIdx + 1}/{activeLesson.slides.length})
+                      Bloque {activeSlideIdx + 1}/{activeLesson.slides.length}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs text-slate-400">Velocidad:</span>
                     {SPEEDS.map((sp) => (
                       <button
@@ -311,7 +444,7 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
 
                 <div className="bg-slate-50 rounded-xl border border-slate-200 p-3">
                   <p className="text-[11px] font-semibold uppercase text-slate-500 mb-1">
-                    Explicación del profesor (Hoja {currentSlideObj.slideNumber})
+                    Explicación del profesor ({currentSlideObj.label})
                   </p>
                   <p className="text-xs sm:text-sm text-slate-700 leading-relaxed max-h-32 overflow-y-auto">
                     {currentSlideObj.script}
@@ -319,8 +452,8 @@ export const OfflineLessonsModal: React.FC<OfflineLessonsModalProps> = ({
                 </div>
               </>
             ) : (
-              <div className="h-64 flex items-center justify-center text-sm text-slate-400">
-                Selecciona una clase guardada para reproducirla offline.
+              <div className="h-64 flex items-center justify-center text-sm text-slate-400 text-center px-4">
+                Selecciona una clase guardada o descárgala desde "En tu cuenta / Nube" para escucharla offline.
               </div>
             )}
           </div>
