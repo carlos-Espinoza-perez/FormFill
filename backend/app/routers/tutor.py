@@ -123,6 +123,8 @@ class SlideAudioRequest(BaseModel):
     voice: str | None = None
     rate: str = "+10%"
     previousSummary: str = ""
+    sourceDocumentIds: list[str] = Field(default_factory=list)
+    folderId: str | None = None
 
 
 @router.post("/documents/{document_id}/slide-audio")
@@ -157,6 +159,39 @@ async def generate_slide_audio(
         else "Esta es la última hoja de la presentación."
     )
 
+    # Enriquecimiento multi-fuente: buscar contexto relevante en otros documentos seleccionados de la carpeta
+    extra_sources_text = ""
+    extra_ids = [sid for sid in body.sourceDocumentIds if sid and sid != document_id]
+    if extra_ids and body.folderId:
+        try:
+            def _fetch_multi_source() -> str:
+                supabase = get_supabase()
+                query_str = f"{doc['filename']} {current['label']} {current['content'][:500]}"
+                emb = llm.embed_texts([query_str])[0]
+                rpc_res = supabase.rpc(
+                    "match_chunks",
+                    {
+                        "query_embedding": emb,
+                        "p_folder_id": body.folderId,
+                        "p_user_id": user_id,
+                        "match_count": 12,
+                    },
+                ).execute()
+                extra_blocks: list[str] = []
+                allowed = set(extra_ids)
+                for item in (rpc_res.data or []):
+                    if item.get("document_id") in allowed and float(item.get("similarity", 0.0)) >= 0.22:
+                        fname = item.get("filename", "Fuente adicional")
+                        lbl = item.get("source_label", "")
+                        extra_blocks.append(f"[{fname} — {lbl}]\n{item['content']}")
+                        if len(extra_blocks) >= 4:
+                            break
+                return "\n\n---\n\n".join(extra_blocks)
+
+            extra_sources_text = await asyncio.to_thread(_fetch_multi_source)
+        except Exception as e:
+            logger.debug("Error consultando fuentes adicionales para slide-audio: %s", e)
+
     system_prompt = (
         "Eres un profesor universitario cercano, claro y dinámico grabando una clase en audio en español.\n"
         "Reglas estrictas para el guion de esta hoja:\n"
@@ -164,16 +199,25 @@ async def generate_slide_audio(
         "da una analogía o ejemplo breve y haz que suene como una clase real e interactiva.\n"
         "- SÍ debes usar e integrar los términos técnicos, conceptos clave, cifras o frases escritas en la presentación "
         "para que el estudiante reconozca exactamente lo que ve en la diapositiva.\n"
+        "- Si hay material complementario de otras fuentes (prácticas, guías o libros), intégralo naturalmente para "
+        "enriquecer la explicación y conectar la teoría con ejemplos prácticos.\n"
         "- Conecta brevemente con la hoja anterior si aplica, y cierra con una transición natural "
         "(o conclusión si es la última hoja).\n"
         "- No uses markdown, asteriscos, viñetas ni corchetes. Solo texto hablado natural."
     )
 
+    extra_section = (
+        f"\n\nMaterial complementario de otras fuentes seleccionadas:\n{extra_sources_text}"
+        if extra_sources_text
+        else ""
+    )
+
     user_prompt = (
-        f"Presentación: {doc['filename']} (Hoja {current['slideNumber']} de {len(slides)} — {current['label']})\n"
+        f"Presentación principal: {doc['filename']} (Hoja {current['slideNumber']} de {len(slides)} — {current['label']})\n"
         f"Resumen de lo recién explicado en hojas anteriores: {body.previousSummary or 'Inicio de la clase.'}\n\n"
         f"Contenido escrito de esta hoja:\n{current['content']}\n\n"
         f"Referencia de continuidad: {next_hint}"
+        f"{extra_section}"
     )
 
     script = await asyncio.to_thread(llm.generate_chat_reply, system_prompt, user_prompt, None)

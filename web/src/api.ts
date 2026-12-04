@@ -122,7 +122,14 @@ export interface SlideAudioResponse {
 
 export async function generateSlideAudio(
   documentId: string,
-  payload: { slideNumber: number; voice?: string; rate?: string; previousSummary?: string },
+  payload: {
+    slideNumber: number;
+    voice?: string;
+    rate?: string;
+    previousSummary?: string;
+    sourceDocumentIds?: string[];
+    folderId?: string;
+  },
 ): Promise<SlideAudioResponse> {
   return request<SlideAudioResponse>(`/tutor/documents/${documentId}/slide-audio`, {
     method: 'POST',

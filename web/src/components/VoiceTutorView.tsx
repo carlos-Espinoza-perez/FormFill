@@ -93,6 +93,7 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
   const [genFromSlide, setGenFromSlide] = useState<number>(1);
   const [genToSlide, setGenToSlide] = useState<number>(1);
   const [genRate, setGenRate] = useState<string>('+10%');
+  const [genSourceIds, setGenSourceIds] = useState<string[]>([]);
   const [isGeneratingAudio, setIsGeneratingAudio] = useState<boolean>(false);
   const [genProgress, setGenProgress] = useState<{ current: number; total: number } | null>(null);
   const genCancelRef = useRef<boolean>(false);
@@ -559,6 +560,8 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
           voice,
           rate: genRate,
           previousSummary: prevSummary,
+          sourceDocumentIds: genSourceIds,
+          folderId: selectedFolderId || undefined,
         });
 
         generatedSlides.push({
@@ -656,7 +659,10 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
             {selectedDocId && slides.length > 0 && (
               <button
                 type="button"
-                onClick={() => setShowGenModal(true)}
+                onClick={() => {
+                  setGenSourceIds(documents.filter((d) => d.id !== selectedDocId).map((d) => d.id));
+                  setShowGenModal(true);
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-700"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -912,6 +918,52 @@ export const VoiceTutorView: React.FC<{ initialFolderId?: string }> = ({ initial
                 </select>
               </div>
             </div>
+
+            {documents.filter((d) => d.id !== selectedDocId).length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-slate-600">
+                    Fuentes adicionales (prácticas, guías, libros)
+                  </label>
+                  <button
+                    type="button"
+                    disabled={isGeneratingAudio}
+                    onClick={() => {
+                      const others = documents.filter((d) => d.id !== selectedDocId).map((d) => d.id);
+                      setGenSourceIds((prev) => (prev.length === others.length ? [] : others));
+                    }}
+                    className="text-[11px] font-medium text-indigo-600 hover:underline"
+                  >
+                    {genSourceIds.length === documents.filter((d) => d.id !== selectedDocId).length
+                      ? 'Quitar todas'
+                      : 'Seleccionar todas'}
+                  </button>
+                </div>
+                <div className="max-h-32 overflow-y-auto rounded-lg border border-slate-200 p-2 space-y-1 bg-slate-50">
+                  {documents
+                    .filter((d) => d.id !== selectedDocId)
+                    .map((d) => {
+                      const checked = genSourceIds.includes(d.id);
+                      return (
+                        <label key={d.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            disabled={isGeneratingAudio}
+                            checked={checked}
+                            onChange={(e) => {
+                              setGenSourceIds((prev) =>
+                                e.target.checked ? [...prev, d.id] : prev.filter((id) => id !== d.id),
+                              );
+                            }}
+                            className="rounded border-slate-300 text-indigo-600"
+                          />
+                          <span className="truncate">{d.filename}</span>
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
 
             {genProgress && (
               <div className="space-y-1.5">
